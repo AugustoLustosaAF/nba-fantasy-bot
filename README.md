@@ -1,231 +1,145 @@
-# 🏀 NBA Fantasy Bot
+🏀 NBA Fantasy Assistant
 
-Bot para Discord desenvolvido em **Node.js**, com foco em NBA e ESPN Fantasy Basketball.
+Projeto em Node.js para acompanhar uma liga privada de ESPN Fantasy Basketball. Tem duas partes, que rodam separadas e usam o mesmo arquivo .env:
 
-O projeto reúne informações da NBA, notícias, lesões, estatísticas de jogadores, classificação das conferências e ferramentas para acompanhar e analisar uma liga privada do ESPN Fantasy.
+Parte	Onde se usa	Comando
+Aplicação web	Navegador do computador ou celular	npm run app
+Bot do Discord	Canal do Discord	npm run dev
+📱 Aplicação web
 
----
+Focada no fantasy. Escolha o seu time no topo da página.
 
-## 📌 Funcionalidades
+Aba	O que mostra
+Meu time	Titulares, reservas e IR, jogo do dia, lesões, médias, pontos de hoje e placar do confronto
+Escalação	Sugestão de titulares para cada um dos próximos 7 dias, respeitando as vagas
+Confronto	Placar atual e projeção final contra o adversário da semana
+Calendário	Jogos dos próximos 7 dias do seu elenco e de cada time da liga
+Estatísticas	Tabela colorida por categoria: temporada e últimos 30, 15 e 7 dias
+Jogador	Gráfico de fantasy points por jogo, com meta e filtros de casa/fora
+Livres	Free agents e waivers, jogos em 7 dias e sugestões de quem pegar ou dispensar
+Trocas	Simulação de troca com saldo por categoria e impacto na força dos times
+Minha liga	Classificação, confrontos por semana e elencos dos adversários
 
-### 🏀 NBA
-- Consulta de jogos da NBA.
-- Acompanhamento de partidas ao vivo.
-- Classificação das Conferências Leste e Oeste.
-- Consulta de informações individuais das equipes.
-- Estatísticas e desempenho dos jogadores.
-- Notícias da NBA.
-- Relatório de lesões dos jogadores.
+As abas Meu time e Minha liga se atualizam a cada 60 segundos. A aplicação apenas consulta dados: mudanças de elenco e escalação são feitas na ESPN.
 
-### 🏆 ESPN Fantasy Basketball
-- Consulta do elenco da equipe.
-- Acompanhamento da pontuação ao vivo.
-- Análise individual de jogadores.
-- Comparação entre dois jogadores.
-- Análise de trocas entre jogadores.
-- Integração com os dados de uma liga privada da ESPN.
+Como as estimativas são calculadas
+Estimativa de 7 dias: média de fantasy points do período × número de jogos, contando hoje.
+Escalação: maior soma de médias entre quem tem jogo, cabe nas vagas e não está fora ou suspenso.
+Projeção do confronto: placar atual + melhor escalação possível nos jogos ainda não iniciados. Confira o número de dias que faltam na semana.
+Força na troca: soma das maiores médias do elenco, até o número de titulares.
 
----
+São estimativas e não consideram todos os fatores, como retorno de lesão.
 
-## 🤖 Comandos disponíveis
+🤖 Bot do Discord
+Comando	O que faz
+!nba	Testa se o bot está online
+!jogos	Jogos da NBA e placares
+!noticias	Cinco notícias recentes
+!lesoes	Lesões de uma lista de jogadores definida no código
+!classificacao	Classificação das conferências
+!time Lakers	Dados de um time da NBA
+!jogador Nikola Jokic	Análise de um jogador
+!comparar Nikola Jokic | Luka Doncic	Compara dois jogadores
+!elenco	Elenco do time Cavaleiros do Barra 23
+!fantasy	Resumo da liga e campanha do time
+!aovivo	Pontuação ao vivo dos titulares, atualizada a cada 60 segundos
+!aovivo Nome do Time	O mesmo, para outro time da liga
+!pararaovivo	Encerra o acompanhamento no canal
+!troca Jogador 1, Jogador 2 | Jogador 3	Analisa uma troca: antes da barra você envia, depois recebe
 
-| Comando | Descrição |
-|---|---|
-| `!nba` | Consulta os jogos da NBA |
-| `!jogos` | Consulta os jogos da NBA |
-| `!noticias` | Exibe notícias da NBA |
-| `!lesoes` | Consulta o relatório de lesões |
-| `!classificacao` | Mostra a classificação das conferências |
-| `!time Lakers` | Exibe informações de uma equipe |
-| `!jogador Nikola Jokic` | Analisa um jogador |
-| `!comparar Nikola Jokic \| Luka Doncic` | Compara dois jogadores |
-| `!elenco` | Consulta o elenco da equipe Fantasy |
-| `!fantasy` | Consulta informações da ESPN Fantasy |
-| `!aovivo` | Acompanha a pontuação ao vivo da Fantasy |
-| `!pararaovivo` | Encerra o acompanhamento ao vivo |
-| `!troca Jogador 1 \| Jogador 2` | Analisa uma proposta de troca |
+No bot, o time principal e a lista de lesões estão fixos no código (espnService.js, fantasy.js, aoVivo.js e lesoes.js).
 
-### Exemplos
-
-Consultar um time:
-
-```text
-!time Lakers
-```
-
-Consultar um jogador:
-
-```text
-!jogador Nikola Jokic
-```
-
-Comparar jogadores:
-
-```text
-!comparar Nikola Jokic | Luka Doncic
-```
-
-Consultar classificação:
-
-```text
-!classificacao
-```
-
-Analisar uma troca:
-
-```text
-!troca Nikola Jokic | Joel Embiid
-```
-
----
-
-## 🛠️ Tecnologias utilizadas
-
-- [Node.js](https://nodejs.org/)
-- [JavaScript](https://developer.mozilla.org/pt-BR/docs/Web/JavaScript)
-- [Discord.js](https://discord.js.org/)
-- [Axios](https://axios-http.com/)
-- [Dotenv](https://www.npmjs.com/package/dotenv)
-- [ESPN Fantasy API](https://fantasy.espn.com/)
-- [ESPN NBA API](https://site.api.espn.com/)
-
----
-
-## 📂 Estrutura do projeto
-
-```text
-nba-fantasy-assistant/
-│
-├── src/
-│   ├── commands/
-│   │   ├── aoVivo.js
-│   │   ├── classificacao.js
-│   │   ├── comparar.js
-│   │   ├── fantasy.js
-│   │   ├── jogador.js
-│   │   ├── lesoes.js
-│   │   ├── nba.js
-│   │   ├── noticias.js
-│   │   ├── time.js
-│   │   └── troca.js
-│   │
-│   ├── services/
-│   │   └── nbaTeamService.js
-│   │
-│   └── index.js
-│
-├── .env
-├── .gitignore
-├── package.json
-└── README.md
-```
-
----
-
-## ⚙️ Instalação
-
-### 1. Pré-requisitos
-
-Antes de começar, você precisa ter instalado:
-
-- Node.js
-- npm
-- Git
-- Uma conta no Discord
-
-### 2. Clonar o repositório
-
-```bash
+⚙️ Instalação
+Requisitos
+Node.js 20 ou mais recente
+Git
+Conta na ESPN com acesso à liga
+Para o bot: uma aplicação no portal de desenvolvedores do Discord, com Message Content Intent ativado e o bot adicionado ao servidor
+Passos
+bash
 git clone https://github.com/AugustoLustosaAF/nba-fantasy-bot.git
-```
-
-Entre na pasta:
-
-```bash
 cd nba-fantasy-bot
-```
-
-### 3. Instalar as dependências
-
-```bash
 npm install
-```
 
-### 4. Configurar as variáveis de ambiente
+Crie um arquivo .env na raiz do projeto:
 
-Crie um arquivo chamado `.env` na raiz do projeto.
+env
+# Necessário apenas para o bot
+DISCORD_TOKEN=
 
-Adicione as seguintes variáveis:
+# Liga da ESPN (necessário para as duas partes)
+ESPN_S2=
+ESPN_SWID=
+ESPN_LEAGUE_ID=
+ESPN_SEASON=2027
 
-```env
-DISCORD_TOKEN=seu_token_do_bot
+# Aplicação web (opcional)
+HOST=127.0.0.1
+PORT=3000
+SENHA_APP=
+Variável	Descrição
+DISCORD_TOKEN	Token do bot
+ESPN_S2 e ESPN_SWID	Cookies da sua sessão na ESPN. O SWID inclui as chaves { }
+ESPN_LEAGUE_ID	Número depois de leagueId= no endereço da liga
+ESPN_SEASON	Ano em que a temporada termina: 2026-27 é 2027
+HOST	127.0.0.1 só no próprio computador; 0.0.0.0 para outros aparelhos
+PORT	Porta da aplicação (padrão 3000)
+SENHA_APP	Senha de acesso. Obrigatória, com 12 caracteres ou mais, se HOST não for local. Evite #
 
-ESPN_S2=seu_cookie_espn_s2
-ESPN_SWID=seu_cookie_espn_swid
+Para encontrar os cookies: entre em fantasy.espn.com, abra as ferramentas do navegador (F12) → Application → Cookies e copie os valores de espn_s2 e SWID.
 
-ESPN_LEAGUE_ID=id_da_sua_liga
-ESPN_SEASON=2026
-```
+Executar
+bash
+npm run app   # aplicação em http://localhost:3000
+npm run dev   # bot do Discord (em outro terminal)
 
-**Importante:** substitua os valores pelos seus próprios dados.
+Reinicie o processo depois de alterar o .env.
 
-Nunca compartilhe seu token do Discord ou os cookies privados da ESPN.
+🌐 Acesso de outras pessoas
 
-### 5. Executar o bot
+Defina sempre a SENHA_APP antes de abrir o acesso. No login do navegador, o usuário pode ser qualquer nome. Quem tiver a senha vê os dados da liga obtidos com a sua conta.
 
-```bash
-npm run dev
-```
+Mesma rede Wi-Fi: use HOST=0.0.0.0 e acesse http://IP-DO-COMPUTADOR:3000. Faça isso apenas em rede de confiança.
+Túnel temporário: com a aplicação rodando, execute cloudflared tunnel --url http://localhost:3000. Atenção: com HOST local, a aplicação não exige que a senha exista, então confira se o navegador a pede.
+Hospedagem (por exemplo, Render): comando de instalação npm install, comando de início npm run app. Cadastre as variáveis da ESPN, HOST=0.0.0.0 e SENHA_APP no painel. Use somente HTTPS.
 
-Se tudo estiver configurado corretamente, o terminal exibirá uma mensagem indicando que o bot está conectado ao Discord.
+A hospedagem acima cobre apenas a aplicação web, não o bot.
 
----
+📂 Estrutura
+text
+├── public/                  # Telas da aplicação
+│   ├── index.html
+│   ├── app.js               # Navegação, Meu time e Minha liga
+│   ├── analises.js          # Estatísticas, Jogador, Livres e Trocas
+│   ├── planejamento.js      # Escalação, Confronto e Calendário
+│   └── style.css
+├── src/
+│   ├── index.js             # Entrada do bot
+│   ├── server.js            # Entrada da aplicação (API e senha)
+│   ├── commands/            # Comandos do Discord
+│   ├── services/
+│   │   ├── ligaService.js       # Dados da liga para a aplicação
+│   │   ├── espnService.js       # Dados da liga para o bot
+│   │   ├── nbaPlayerService.js  # Análise de jogadores
+│   │   └── nbaTeamService.js    # Classificação e times
+│   └── utils/
+├── .env.example
+└── package.json
+🛠️ Problemas comuns
+Mensagem	Solução
+Configurações da ESPN ausentes no .env	Confira se o arquivo se chama .env, está na raiz e tem as quatro variáveis ESPN_
+A ESPN recusou o acesso	Atualize ESPN_S2 e ESPN_SWID
+Liga não encontrada	Confira o ID e a temporada
+EADDRINUSE	Altere PORT
+Used disallowed intents	Ative Message Content Intent no portal do Discord
+🔐 Segurança
+Nunca envie o .env, o token ou os cookies ao GitHub ou em conversas.
+O .env.example deve ficar sem valores secretos.
+Se um segredo vazar, gere um novo token no Discord e encerre as sessões da ESPN.
+ℹ️ Observação
 
-## 🔐 Segurança
+O projeto usa APIs da ESPN sem documentação oficial, que podem mudar sem aviso. Não é afiliado à ESPN nem à NBA.
 
-As informações privadas devem permanecer no arquivo `.env`.
+👨‍💻 Desenvolvedor
 
-O arquivo `.env` não deve ser enviado ao GitHub.
-
-O projeto utiliza `.gitignore` para evitar o compartilhamento acidental de credenciais e dependências locais.
-
----
-
-## 🚀 Próximas melhorias
-
-O projeto está em desenvolvimento e poderá receber novas funcionalidades, como:
-
-- Consulta de elenco completo das equipes da NBA.
-- Estatísticas avançadas dos times.
-- Histórico de partidas.
-- Melhorias nas análises de Fantasy.
-- Novos recursos de acompanhamento ao vivo.
-- Melhorias na apresentação das mensagens no Discord.
-
----
-
-## 👨‍💻 Desenvolvedor
-
-**Augusto Lustosa**
-
-GitHub: [@AugustoLustosaAF](https://github.com/AugustoLustosaAF)
-
-Repositório: [NBA Fantasy Bot](https://github.com/AugustoLustosaAF/nba-fantasy-bot)
-
----
-
-Desenvolvido com 🏀 e JavaScript para acompanhar a NBA e o ESPN Fantasy Basketball.
----
-
-## 📱 Aplicação web
-
-Telas **Meu time** e **Minha liga**, usando o mesmo `.env` do bot (veja `.env.example`).
-
-```bash
-npm install
-npm run app
-```
-
-Abra `http://localhost:3000`. Use `ESPN_SEASON=2027` para a temporada 2026-27.
-
-Para abrir no celular na mesma rede Wi-Fi, defina `HOST=0.0.0.0` e acesse `http://IP-DO-COMPUTADOR:3000`. Ainda não há login: faça isso apenas em uma rede de confiança e não publique na internet.
+Augusto Lustosa — @AugustoLustosaAF
