@@ -99,6 +99,34 @@ const buscarJogosDeHoje = comCache(async () => {
   return jogos;
 }, 60000);
 
+// Jogos de um dia (AAAA-MM-DD, data da costa leste): ID do time da NBA -> jogo.
+async function jogosDoDia(data) {
+  const resposta = await axios.get(PLACAR_NBA, {
+    params: { dates: data.replace(/-/g, '') },
+    timeout: 15000
+  });
+  const times = {};
+
+  for (const evento of resposta.data.events || []) {
+    // Jogos adiados não contam.
+    if (evento.status?.type?.name === 'STATUS_POSTPONED') continue;
+
+    const competidores = evento.competitions?.[0]?.competitors || [];
+
+    for (const time of competidores) {
+      const outro = competidores.find(item => item !== time);
+      const local = time.homeAway === 'home' ? 'vs' : '@';
+
+      times[Number(time.team?.id)] = {
+        adversario: `${local} ${outro?.team?.abbreviation || '?'}`,
+        inicio: evento.date
+      };
+    }
+  }
+
+  return { data, times };
+}
+
 // Jogos dos próximos 14 dias (esta semana e a seguinte), contando hoje: para cada dia, ID do time da NBA -> jogo.
 const buscarJogosDaSemana = comCache(async () => {
   // A ESPN organiza os jogos pela data da costa leste dos EUA.
@@ -107,33 +135,62 @@ const buscarJogosDaSemana = comCache(async () => {
   const datas = Array.from({ length: 14 }, (_, i) =>
     new Date(hoje.getTime() + i * 86400000).toISOString().slice(0, 10));
 
-  return Promise.all(datas.map(async data => {
-    const resposta = await axios.get(PLACAR_NBA, {
-      params: { dates: data.replace(/-/g, '') },
-      timeout: 15000
-    });
-    const times = {};
-
-    for (const evento of resposta.data.events || []) {
-      // Jogos adiados não contam.
-      if (evento.status?.type?.name === 'STATUS_POSTPONED') continue;
-
-      const competidores = evento.competitions?.[0]?.competitors || [];
-
-      for (const time of competidores) {
-        const outro = competidores.find(item => item !== time);
-        const local = time.homeAway === 'home' ? 'vs' : '@';
-
-        times[Number(time.team?.id)] = {
-          adversario: `${local} ${outro?.team?.abbreviation || '?'}`,
-          inicio: evento.date
-        };
-      }
-    }
-
-    return { data, times };
-  }));
+  return Promise.all(datas.map(jogosDoDia));
 }, 30 * 60000);
+
+const historicos = new Map();
+
+// Para cada dia de uma semana de confrontos: quantos titulares de cada time tinham jogo.
+async function historicoDaSemana(semana) {
+  const liga = await buscarLiga();
+  const atual = Number(liga.scoringPeriodId);
+  const periodos = liga.settings?.scheduleSettings?.matchupPeriods?.[semana];
+
+  if (!Array.isArray(periodos) || !periodos.length) {
+    throw new Error('A ESPN não informou os dias desta semana.');
+  }
+
+  const guardado = historicos.get(semana);
+  if (guardado && guardado.validade > Date.now()) return guardado.dados;
+
+  // O dia atual da ESPN é a data de hoje na costa leste; os anteriores voltam um dia por período.
+  const hoje = new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }));
+  const dataDe = periodo => new Date(hoje.getTime() - (atual - periodo) * 86400000).toISOString().slice(0, 10);
+  const passados = periodos.filter(periodo => periodo <= atual);
+
+  const dias = [];
+  // Um dia por vez, para não sobrecarregar a ESPN.
+  for (const periodo of passados) {
+    const [jogos, dados] = await Promise.all([
+      jogosDoDia(dataDe(periodo)),
+      consultarFantasy(`view=mRoster&scoringPeriodId=${periodo}`)
+    ]);
+
+    dias.push({
+      data: jogos.data,
+      times: (dados.teams || []).map(time => ({
+        id: time.id,
+        jogaram: (time.roster?.entries || []).filter(entrada => {
+          const vaga = Number(entrada.lineupSlotId);
+          const nba = entrada.playerPoolEntry?.player?.proTeamId;
+          return vaga !== 12 && vaga !== 13 && jogos.times[nba];
+        }).length
+      }))
+    });
+  }
+
+  const resultado = {
+    semana,
+    dias,
+    times: (liga.teams || []).map(time => ({ id: time.id, nome: nomeDoTime(time) })),
+    confrontos: confrontos(liga, semana),
+    // Semanas ainda em andamento mudam; as encerradas, não.
+    completa: periodos.every(periodo => periodo < atual)
+  };
+
+  historicos.set(semana, { dados: resultado, validade: Date.now() + (resultado.completa ? 24 * 3600000 : 5 * 60000) });
+  return resultado;
+}
 
 function semFalhar(promessa, assunto) {
   return promessa.catch(erro => {
@@ -358,6 +415,7 @@ async function jogadoresLivres() {
 }
 
 module.exports = {
+  historicoDaSemana,
   jogadoresLivres,
   todosOsElencos,
   resumoDaLiga,

@@ -3,7 +3,7 @@ require('dotenv').config();
 const crypto = require('crypto');
 const path = require('path');
 const express = require('express');
-const { resumoDaLiga, resumoDoTime, todosOsElencos, jogadoresLivres } = require('./services/ligaService');
+const { resumoDaLiga, resumoDoTime, todosOsElencos, jogadoresLivres, historicoDaSemana } = require('./services/ligaService');
 
 const { buscarAnaliseJogador } = require('./services/nbaPlayerService');
 
@@ -58,6 +58,20 @@ app.get('/api/times/:id', async (req, res) => {
 
 app.get('/api/elencos', async (req, res) => {
   res.json(await todosOsElencos());
+});
+
+app.get('/api/historico', async (req, res) => {
+  const semana = Number(req.query.semana);
+  if (!Number.isInteger(semana) || semana < 1) return res.status(400).json({ erro: 'Semana inválida.' });
+
+  try {
+    res.json(await historicoDaSemana(semana));
+  } catch (erro) {
+    if (!erro.response && erro.message.startsWith('A ESPN não informou')) {
+      return res.status(404).json({ erro: erro.message });
+    }
+    throw erro;
+  }
 });
 
 app.get('/api/livres', async (req, res) => {

@@ -2,7 +2,7 @@
 // Usa api, esc, num, placar e STATUS de app.js.
 const Planejamento = (() => {
   const FORA = ['OUT', 'SUSPENSION', 'INJURY_RESERVE'];
-  const estado = { periodo: 'temporada', dia: 0, ate: null, semanaConf: null };
+  const estado = { periodo: 'temporada', dia: 0, ate: null, semanaConf: null, semanaCal: 0 };
   const SETE = 7; // calendário e escalação mostram só 7 dias
 
   // Média do período escolhido; sem jogos no período, usa a da temporada.
@@ -148,7 +148,41 @@ const Planejamento = (() => {
       <p><small>Projeção = placar atual + melhor escalação possível de cada time nos jogos que ainda não começaram.${proxima ? ' Para a próxima semana, usa os elencos de hoje e considera a semana de segunda a domingo.' : ''} É uma estimativa.</small></p>`;
   }
 
-  function telaCalendario(dados, meu) {
+  // Semanas anteriores: confrontos e quantos titulares de cada time tinham jogo em cada dia.
+  async function telaHistorico(meu, seletor) {
+    let h;
+    try {
+      h = await api(`/api/historico?semana=${estado.semanaCal}`);
+    } catch (erro) {
+      return `<div class="filtros">${seletor}</div><p class="alerta">${esc(erro.message)}</p>`;
+    }
+
+    const nomes = new Map(h.times.map(t => [t.id, t.nome]));
+    const placares = h.confrontos.map(c => placar(c)).join('') || '<p>Sem confrontos nesta semana.</p>';
+    const cabecalho = h.dias.map(d => `<th>${nomeDia(d.data)}</th>`).join('');
+
+    const linhas = h.times.map(t => {
+      const dias = h.dias.map(d => d.times.find(x => x.id === t.id)?.jogaram ?? 0);
+      return { t, dias, total: dias.reduce((s, v) => s + v, 0) };
+    }).sort((a, b) => b.total - a.total).map(x =>
+      `<tr class="${x.t.id === meu.id ? 'marcada' : ''}"><th>${esc(nomes.get(x.t.id))}</th>${x.dias.map(v => `<td>${v}</td>`).join('')}<td><strong>${x.total}</strong></td></tr>`).join('');
+
+    return `<div class="filtros">${seletor}</div>
+      <h2>Confrontos da semana ${h.semana}</h2>${placares}
+      <h2>Jogadores com partida, por time da liga</h2>
+      <div class="rolagem"><table class="agenda"><thead><tr><th>Time</th>${cabecalho}<th>Total</th></tr></thead><tbody>${linhas}</tbody></table></div>
+      <p><small>Conta os titulares escalados em cada dia (fora banco e IR) cujo time da NBA tinha jogo. Não confirma minutos jogados.${h.completa ? '' : ' Semana em andamento: só aparecem os dias até hoje.'}</small></p>`;
+  }
+
+  async function telaCalendario(dados, meu) {
+    const liga0 = await api('/api/liga');
+    const anteriores = liga0.semanas.filter(s => s <= liga0.semanaAtual);
+    const seletor = campo('semanaCal', 'Ver', [[0, 'Próximos 7 dias'],
+      ...anteriores.slice().reverse().map(s => [s, `Semana ${s}${s === liga0.semanaAtual ? ' (atual, até hoje)' : ''}`])]);
+
+    if (estado.semanaCal) return telaHistorico(meu, seletor);
+    if (!dados.dias.length) return `<div class="filtros">${seletor}</div><p class="alerta">Não foi possível consultar o calendário da NBA. Tente de novo em instantes.</p>`;
+
     const elenco = [...meu.elenco].sort((a, b) => b.jogos7 - a.jogos7 || media(b) - media(a));
     const totais = time => dados.dias.slice(0, SETE).map((_, i) => time.elenco.filter(j => j.vaga !== 'IR' && j.agenda[i]).length);
     const cabecalho = dados.dias.slice(0, SETE).map((d, i) => `<th>${i ? nomeDia(d) : 'Hoje'}</th>`).join('');
@@ -163,7 +197,7 @@ const Planejamento = (() => {
 
     const tabela = (titulo, corpo) => `<div class="rolagem"><table class="agenda"><thead><tr><th>${titulo}</th>${cabecalho}<th>Total</th></tr></thead><tbody>${corpo}</tbody></table></div>`;
 
-    return `<h2>Meu time nos próximos 7 dias</h2>${tabela('Jogador', linhas)}
+    return `<div class="filtros">${seletor}</div><h2>Meu time nos próximos 7 dias</h2>${tabela('Jogador', linhas)}
       <h2>Jogadores com partida, por time da liga</h2>${tabela('Time', liga)}
       <p><small>Os totais não contam quem está no IR e incluem lesionados.</small></p>`;
   }
@@ -175,7 +209,7 @@ const Planejamento = (() => {
       const dados = await api('/api/elencos');
       const meu = dados.times.find(t => t.id === meuId);
       if (!meu) return '<p>Escolha o seu time.</p>';
-      if (!dados.dias.length) return '<p class="alerta">Não foi possível consultar o calendário da NBA. Tente de novo em instantes.</p>';
+      if (aba !== 'calendario' && !dados.dias.length) return '<p class="alerta">Não foi possível consultar o calendário da NBA. Tente de novo em instantes.</p>';
       if (aba === 'escalacao') return telaEscalacao(dados, meu);
       if (aba === 'confronto') return telaConfronto(dados, meu);
       return telaCalendario(dados, meu);
