@@ -2,7 +2,8 @@
 // Usa api, esc, num, placar e STATUS de app.js.
 const Planejamento = (() => {
   const FORA = ['OUT', 'SUSPENSION', 'INJURY_RESERVE'];
-  const estado = { periodo: 'temporada', dia: 0, ate: null };
+  const estado = { periodo: 'temporada', dia: 0, ate: null, semanaConf: null };
+  const SETE = 7; // calendário e escalação mostram só 7 dias
 
   // Média do período escolhido; sem jogos no período, usa a da temporada.
   const media = j => j.periodos[estado.periodo]?.fpts ?? j.periodos.temporada?.fpts ?? null;
@@ -79,7 +80,7 @@ const Planejamento = (() => {
         : '<div><small>Vaga sem jogador disponível</small></div>'}</li>`;
     }).join('');
 
-    return `<div class="filtros">${campo('dia', 'Dia', dados.dias.map((d, i) => [i, i ? nomeDia(d) : 'Hoje']))}${campoPeriodo()}</div>
+    return `<div class="filtros">${campo('dia', 'Dia', dados.dias.slice(0, SETE).map((d, i) => [i, i ? nomeDia(d) : 'Hoje']))}${campoPeriodo()}</div>
       ${mudancas}
       <h2>Escalação sugerida · ${num(total)} FPTS esperados</h2>
       <ul class="elenco">${linhas}</ul>
@@ -94,19 +95,37 @@ const Planejamento = (() => {
   }
 
   async function telaConfronto(dados, meu) {
-    const liga = await api('/api/liga');
+    const atual = await api('/api/liga');
+    const semana = estado.semanaConf && atual.semanas.includes(estado.semanaConf) ? estado.semanaConf : atual.semanaAtual;
+    const liga = semana === atual.semanaAtual ? atual : await api(`/api/liga?semana=${semana}`);
+    const seletor = campo('semanaConf', 'Semana', atual.semanas.map(s =>
+      [s, `Semana ${s}${s === atual.semanaAtual ? ' (atual)' : s === atual.semanaAtual + 1 ? ' (próxima)' : ''}`]), semana);
+
     const confronto = liga.confrontos.find(c => c.casa?.id === meu.id || c.fora?.id === meu.id);
-    if (!confronto) return '<p>Não há confronto para o seu time nesta semana.</p>';
+    if (!confronto) return `<div class="filtros">${seletor}</div><p>Não há confronto para o seu time nesta semana.</p>`;
 
     const souCasa = confronto.casa?.id === meu.id;
     const eu = souCasa ? confronto.casa : confronto.fora;
     const ele = souCasa ? confronto.fora : confronto.casa;
-    if (!ele) return '<p>Seu time está de folga nesta semana.</p>';
-    if (confronto.encerrado) return `<p>O confronto desta semana já terminou.</p>${placar(confronto)}`;
+    if (!ele) return `<div class="filtros">${seletor}</div><p>Seu time está de folga nesta semana.</p>`;
+    if (confronto.encerrado || semana < atual.semanaAtual) {
+      return `<div class="filtros">${seletor}</div><p>Este confronto já terminou.</p>${placar(confronto)}`;
+    }
+
+    const proxima = semana === atual.semanaAtual + 1;
+    if (semana > atual.semanaAtual + 1) {
+      return `<div class="filtros">${seletor}</div><h2>Adversário</h2>${placar(confronto)}
+        <p><small>A projeção só está disponível para a semana atual e a próxima, pois o calendário cobre 14 dias.</small></p>`;
+    }
 
     const adversario = dados.times.find(t => t.id === ele.id);
-    const ate = Math.min(estado.ate ?? diasAteDomingo(dados), dados.dias.length);
-    const projetar = time => dados.dias.slice(0, ate).map((_, i) => melhorEscalacao(time.elenco, dados.vagas, i));
+    // Semana atual: de hoje até domingo. Próxima: os 7 dias depois do domingo.
+    const inicio = proxima ? diasAteDomingo(dados) : 0;
+    const ate = proxima ? SETE : Math.min(estado.ate ?? diasAteDomingo(dados), SETE);
+    const dias = dados.dias.slice(inicio, inicio + ate);
+    if (dias.length < ate) return `<div class="filtros">${seletor}</div><p class="alerta">Calendário da NBA incompleto. Tente de novo em instantes.</p>`;
+
+    const projetar = time => dias.map((_, i) => melhorEscalacao(time.elenco, dados.vagas, inicio + i));
     const meus = projetar(meu);
     const deles = projetar(adversario);
     const soma = lista => lista.reduce((s, d) => s + d.total, 0);
@@ -115,24 +134,27 @@ const Planejamento = (() => {
     const finalDele = ele.pontos + soma(deles);
     const diferenca = finalMeu - finalDele;
 
-    const linhas = dados.dias.slice(0, ate).map((d, i) => `<tr><th>${i ? nomeDia(d) : 'Hoje'}</th>
+    const linhas = dias.map((d, i) => `<tr><th>${inicio + i ? nomeDia(d) : 'Hoje'}</th>
       <td>${quantos(meus[i])} · ${num(meus[i].total)}</td><td>${quantos(deles[i])} · ${num(deles[i].total)}</td></tr>`).join('');
 
-    return `<div class="filtros">${campo('ate', 'Dias que faltam', dados.dias.map((d, i) => [i + 1, `${i + 1} (até ${nomeDia(d)})`]), ate)}${campoPeriodo()}</div>
-      <h2>Placar atual</h2>${placar(confronto)}
+    const diasQueFaltam = proxima ? '' : campo('ate', 'Dias que faltam',
+      dados.dias.slice(0, SETE).map((d, i) => [i + 1, `${i + 1} (até ${nomeDia(d)})`]), ate);
+
+    return `<div class="filtros">${seletor}${diasQueFaltam}${campoPeriodo()}</div>
+      <h2>${proxima ? 'Adversário' : 'Placar atual'}</h2>${placar(confronto)}
       <h2>Projeção final</h2>${placar({ casa: { nome: eu.nome, pontos: finalMeu }, fora: { nome: ele.nome, pontos: finalDele } })}
       <p class="${diferenca >= 0 ? 'sobe' : 'desce'}">${diferenca >= 0 ? 'Você está à frente' : 'Você está atrás'} por ${num(Math.abs(diferenca))} na projeção.</p>
       <div class="rolagem"><table><thead><tr><th>Dia</th><th>Você (jogadores · FPTS)</th><th>Adversário</th></tr></thead><tbody>${linhas}</tbody></table></div>
-      <p><small>Projeção = placar atual + melhor escalação possível de cada time nos jogos que ainda não começaram. Confira quantos dias faltam, pois há semanas mais longas. É uma estimativa.</small></p>`;
+      <p><small>Projeção = placar atual + melhor escalação possível de cada time nos jogos que ainda não começaram.${proxima ? ' Para a próxima semana, usa os elencos de hoje e considera a semana de segunda a domingo.' : ''} É uma estimativa.</small></p>`;
   }
 
   function telaCalendario(dados, meu) {
     const elenco = [...meu.elenco].sort((a, b) => b.jogos7 - a.jogos7 || media(b) - media(a));
-    const totais = time => dados.dias.map((_, i) => time.elenco.filter(j => j.vaga !== 'IR' && j.agenda[i]).length);
-    const cabecalho = dados.dias.map((d, i) => `<th>${i ? nomeDia(d) : 'Hoje'}</th>`).join('');
+    const totais = time => dados.dias.slice(0, SETE).map((_, i) => time.elenco.filter(j => j.vaga !== 'IR' && j.agenda[i]).length);
+    const cabecalho = dados.dias.slice(0, SETE).map((d, i) => `<th>${i ? nomeDia(d) : 'Hoje'}</th>`).join('');
 
     const linhas = elenco.map(j => `<tr><th>${esc(j.nome)} ${aviso(j)}${j.vaga === 'IR' ? ' <small>IR</small>' : ''}</th>
-      ${j.agenda.map(g => g ? `<td class="joga">${esc(g.adversario)}</td>` : '<td>–</td>').join('')}<td><strong>${j.jogos7}</strong></td></tr>`).join('');
+      ${j.agenda.slice(0, SETE).map(g => g ? `<td class="joga">${esc(g.adversario)}</td>` : '<td>–</td>').join('')}<td><strong>${j.jogos7}</strong></td></tr>`).join('');
 
     const liga = dados.times.map(t => ({ t, dias: totais(t) }))
       .map(x => ({ ...x, total: x.dias.reduce((s, v) => s + v, 0) }))
@@ -162,6 +184,7 @@ const Planejamento = (() => {
     mudanca(alvo) {
       const nome = alvo.dataset.plano;
       if (nome) estado[nome] = nome === 'periodo' ? alvo.value : Number(alvo.value);
+      if (nome === 'semanaConf') estado.ate = null;
     },
 
     melhorEscalacao

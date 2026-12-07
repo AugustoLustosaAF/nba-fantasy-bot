@@ -99,12 +99,12 @@ const buscarJogosDeHoje = comCache(async () => {
   return jogos;
 }, 60000);
 
-// Jogos dos próximos 7 dias, contando hoje: para cada dia, ID do time da NBA -> jogo.
+// Jogos dos próximos 14 dias (esta semana e a seguinte), contando hoje: para cada dia, ID do time da NBA -> jogo.
 const buscarJogosDaSemana = comCache(async () => {
   // A ESPN organiza os jogos pela data da costa leste dos EUA.
   const hoje = new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }));
 
-  const datas = Array.from({ length: 7 }, (_, i) =>
+  const datas = Array.from({ length: 14 }, (_, i) =>
     new Date(hoje.getTime() + i * 86400000).toISOString().slice(0, 10));
 
   return Promise.all(datas.map(async data => {
@@ -302,7 +302,7 @@ function comJogosDaSemana(elenco, semana) {
   return elenco.map(jogador => ({
     ...jogador,
     agenda: semana ? semana.map(dia => dia.times[jogador.timeNba] || null) : null,
-    jogos7: semana ? semana.filter(dia => dia.times[jogador.timeNba]).length : null
+    jogos7: semana ? semana.slice(0, 7).filter(dia => dia.times[jogador.timeNba]).length : null
   }));
 }
 
