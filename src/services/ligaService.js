@@ -138,58 +138,95 @@ const buscarJogosDaSemana = comCache(async () => {
   return Promise.all(datas.map(jogosDoDia));
 }, 30 * 60000);
 
-const historicos = new Map();
+const DIA = 86400000;
+const guardados = new Map();
 
-// Para cada dia de uma semana de confrontos: quantos titulares de cada time tinham jogo.
+function comValidade(chave, duracaoMs, buscar) {
+  const item = guardados.get(chave);
+  if (item && item.validade > Date.now()) return item.dados;
+
+  const dados = buscar().catch(erro => {
+    guardados.delete(chave);
+    throw erro;
+  });
+  guardados.set(chave, { dados, validade: Date.now() + duracaoMs });
+  return dados;
+}
+
+// Dias (data da costa leste e período de pontuação) de uma semana de confrontos.
+function diasDaSemana(liga, semana) {
+  const atual = Number(liga.scoringPeriodId);
+  const semanaHoje = semanaAtual(liga);
+  const hoje = new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }));
+  const data = ms => new Date(ms).toISOString().slice(0, 10);
+
+  // Se a ESPN informar os períodos de cada semana (e o de hoje bater), usa esses dias.
+  const mapa = liga.settings?.scheduleSettings?.matchupPeriods;
+  const confiavel = Array.isArray(mapa?.[semanaHoje]) && mapa[semanaHoje].includes(atual);
+
+  if (confiavel && Array.isArray(mapa[semana]) && mapa[semana].length) {
+    return mapa[semana].map(periodo => ({ periodo, data: data(hoje.getTime() + (periodo - atual) * DIA) }));
+  }
+
+  // Senão, semanas de segunda a domingo, contando a partir da semana atual.
+  const fimAtual = hoje.getTime() + ((7 - hoje.getUTCDay()) % 7) * DIA;
+  const fim = fimAtual + (semana - semanaHoje) * 7 * DIA;
+
+  return Array.from({ length: 7 }, (_, i) => fim - (6 - i) * DIA)
+    .map(ms => ({ periodo: atual + Math.round((ms - hoje.getTime()) / DIA), data: data(ms) }))
+    .filter(dia => dia.periodo >= 1);
+}
+
+// Jogos da NBA em cada dia de uma semana (usado para as semanas que ainda vêm).
+async function calendarioDaSemana(semana) {
+  const liga = await buscarLiga();
+
+  return comValidade(`calendario-${semana}`, 6 * 3600000, async () => {
+    const dias = diasDaSemana(liga, semana);
+    return { semana, dias: await Promise.all(dias.map(dia => jogosDoDia(dia.data))) };
+  });
+}
+
+// Para cada dia de uma semana passada: quantos titulares de cada time tinham jogo.
 async function historicoDaSemana(semana) {
   const liga = await buscarLiga();
   const atual = Number(liga.scoringPeriodId);
-  const periodos = liga.settings?.scheduleSettings?.matchupPeriods?.[semana];
+  const passados = diasDaSemana(liga, semana).filter(dia => dia.periodo <= atual);
 
-  if (!Array.isArray(periodos) || !periodos.length) {
-    throw new Error('A ESPN não informou os dias desta semana.');
-  }
+  if (!passados.length) throw new Error('A ESPN não informou os dias desta semana.');
+  const completa = passados.every(dia => dia.periodo < atual) && diasDaSemana(liga, semana).length === passados.length;
 
-  const guardado = historicos.get(semana);
-  if (guardado && guardado.validade > Date.now()) return guardado.dados;
+  return comValidade(`historico-${semana}`, completa ? 24 * 3600000 : 5 * 60000, async () => {
+    const dias = [];
 
-  // O dia atual da ESPN é a data de hoje na costa leste; os anteriores voltam um dia por período.
-  const hoje = new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }));
-  const dataDe = periodo => new Date(hoje.getTime() - (atual - periodo) * 86400000).toISOString().slice(0, 10);
-  const passados = periodos.filter(periodo => periodo <= atual);
+    // Um dia por vez, para não sobrecarregar a ESPN.
+    for (const { periodo, data } of passados) {
+      const [jogos, dados] = await Promise.all([
+        jogosDoDia(data),
+        consultarFantasy(`view=mRoster&scoringPeriodId=${periodo}`)
+      ]);
 
-  const dias = [];
-  // Um dia por vez, para não sobrecarregar a ESPN.
-  for (const periodo of passados) {
-    const [jogos, dados] = await Promise.all([
-      jogosDoDia(dataDe(periodo)),
-      consultarFantasy(`view=mRoster&scoringPeriodId=${periodo}`)
-    ]);
+      dias.push({
+        data,
+        times: (dados.teams || []).map(time => ({
+          id: time.id,
+          jogaram: (time.roster?.entries || []).filter(entrada => {
+            const vaga = Number(entrada.lineupSlotId);
+            const nba = entrada.playerPoolEntry?.player?.proTeamId;
+            return vaga !== 12 && vaga !== 13 && jogos.times[nba];
+          }).length
+        }))
+      });
+    }
 
-    dias.push({
-      data: jogos.data,
-      times: (dados.teams || []).map(time => ({
-        id: time.id,
-        jogaram: (time.roster?.entries || []).filter(entrada => {
-          const vaga = Number(entrada.lineupSlotId);
-          const nba = entrada.playerPoolEntry?.player?.proTeamId;
-          return vaga !== 12 && vaga !== 13 && jogos.times[nba];
-        }).length
-      }))
-    });
-  }
-
-  const resultado = {
-    semana,
-    dias,
-    times: (liga.teams || []).map(time => ({ id: time.id, nome: nomeDoTime(time) })),
-    confrontos: confrontos(liga, semana),
-    // Semanas ainda em andamento mudam; as encerradas, não.
-    completa: periodos.every(periodo => periodo < atual)
-  };
-
-  historicos.set(semana, { dados: resultado, validade: Date.now() + (resultado.completa ? 24 * 3600000 : 5 * 60000) });
-  return resultado;
+    return {
+      semana,
+      dias,
+      times: (liga.teams || []).map(time => ({ id: time.id, nome: nomeDoTime(time) })),
+      confrontos: confrontos(liga, semana),
+      completa
+    };
+  });
 }
 
 function semFalhar(promessa, assunto) {
@@ -415,6 +452,7 @@ async function jogadoresLivres() {
 }
 
 module.exports = {
+  calendarioDaSemana,
   historicoDaSemana,
   jogadoresLivres,
   todosOsElencos,

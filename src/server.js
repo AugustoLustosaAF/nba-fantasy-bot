@@ -3,7 +3,7 @@ require('dotenv').config();
 const crypto = require('crypto');
 const path = require('path');
 const express = require('express');
-const { resumoDaLiga, resumoDoTime, todosOsElencos, jogadoresLivres, historicoDaSemana } = require('./services/ligaService');
+const { resumoDaLiga, resumoDoTime, todosOsElencos, jogadoresLivres, historicoDaSemana, calendarioDaSemana } = require('./services/ligaService');
 
 const { buscarAnaliseJogador } = require('./services/nbaPlayerService');
 
@@ -72,6 +72,13 @@ app.get('/api/historico', async (req, res) => {
     }
     throw erro;
   }
+});
+
+app.get('/api/semana', async (req, res) => {
+  const semana = Number(req.query.semana);
+  if (!Number.isInteger(semana) || semana < 1) return res.status(400).json({ erro: 'Semana inválida.' });
+
+  res.json(await calendarioDaSemana(semana));
 });
 
 app.get('/api/livres', async (req, res) => {
