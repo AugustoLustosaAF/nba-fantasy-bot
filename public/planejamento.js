@@ -277,42 +277,38 @@ const Planejamento = (() => {
 
     if (semana < atual) return telaHistorico(meu, seletor, semana);
 
-    let datas, agendaDe, titulo;
-    if (semana === atual) {
-      datas = dados.dias.slice(0, SETE);
-      agendaDe = j => j.agenda.slice(0, SETE);
-      titulo = 'Meu time nos próximos 7 dias';
-    } else {
-      let futura;
-      try {
-        futura = await api(`/api/semana?semana=${semana}`);
-      } catch (erro) {
-        return `<div class="filtros">${seletor}</div><p class="alerta">${esc(erro.message)}</p>`;
-      }
-      datas = futura.dias.map(d => d.data);
-      agendaDe = j => futura.dias.map(d => d.times[j.timeNba] || null);
-      titulo = `Meu time na semana ${semana}`;
+    // A semana inteira (segunda a domingo), sem misturar com a seguinte.
+    let futura;
+    try {
+      futura = await api(`/api/semana?semana=${semana}`);
+    } catch (erro) {
+      return `<div class="filtros">${seletor}</div><p class="alerta">${esc(erro.message)}</p>`;
     }
+    const datas = futura.dias.map(d => d.data);
+    const hoje = dados.dias[0];
+    const agendaDe = j => futura.dias.map(d => d.times[j.timeNba] || null);
+    const titulo = `Meu time na semana ${semana}${semana === atual ? ' (atual)' : ''}`;
     if (!datas.length) return `<div class="filtros">${seletor}</div><p class="alerta">Não foi possível consultar o calendário da NBA. Tente de novo em instantes.</p>`;
 
+    const passou = i => datas[i] < hoje ? ' passou' : '';
     const jogos = j => agendaDe(j).filter(Boolean).length;
     const elenco = [...meu.elenco].sort((a, b) => jogos(b) - jogos(a) || media(b) - media(a));
     const totais = time => datas.map((_, i) => time.elenco.filter(j => j.vaga !== 'IR' && agendaDe(j)[i]).length);
-    const cabecalho = datas.map((d, i) => `<th>${semana === atual && !i ? 'Hoje' : nomeDia(d)}</th>`).join('');
+    const cabecalho = datas.map((d, i) => `<th class="${passou(i).trim()}">${d === hoje ? 'Hoje' : nomeDia(d)}</th>`).join('');
 
     const linhas = elenco.map(j => `<tr><th>${esc(j.nome)} ${aviso(j)}${j.vaga === 'IR' ? ' <small>IR</small>' : ''}</th>
-      ${agendaDe(j).map(g => g ? `<td class="joga">${esc(g.adversario)}</td>` : '<td>–</td>').join('')}<td><strong>${jogos(j)}</strong></td></tr>`).join('');
+      ${agendaDe(j).map((g, i) => g ? `<td class="joga${passou(i)}">${esc(g.adversario)}</td>` : `<td class="${passou(i).trim()}">–</td>`).join('')}<td><strong>${jogos(j)}</strong></td></tr>`).join('');
 
     const liga = dados.times.map(t => ({ t, dias: totais(t) }))
       .map(x => ({ ...x, total: x.dias.reduce((s, v) => s + v, 0) }))
       .sort((a, b) => b.total - a.total)
-      .map(x => `<tr class="${x.t.id === meu.id ? 'marcada' : ''}"><th>${esc(x.t.nome)}</th>${x.dias.map(v => `<td>${v}</td>`).join('')}<td><strong>${x.total}</strong></td></tr>`).join('');
+      .map(x => `<tr class="${x.t.id === meu.id ? 'marcada' : ''}"><th>${esc(x.t.nome)}</th>${x.dias.map((v, i) => `<td class="${passou(i).trim()}">${v}</td>`).join('')}<td><strong>${x.total}</strong></td></tr>`).join('');
 
     const tabela = (rotulo, corpo) => `<div class="rolagem"><table class="agenda"><thead><tr><th>${rotulo}</th>${cabecalho}<th>Total</th></tr></thead><tbody>${corpo}</tbody></table></div>`;
 
     return `<div class="filtros">${seletor}</div><h2>${titulo}</h2>${tabela('Jogador', linhas)}
       <h2>Jogadores com partida, por time da liga</h2>${tabela('Time', liga)}
-      <p><small>Os totais não contam quem está no IR e incluem lesionados.${semana > atual ? ' Usa os elencos de hoje.' : ''}</small></p>`;
+      <p><small>Semana de segunda a domingo. Os totais não contam quem está no IR, incluem lesionados e usam os elencos de hoje, inclusive nos dias que já passaram (em cinza).</small></p>`;
   }
 
   return {

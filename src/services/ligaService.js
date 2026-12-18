@@ -181,7 +181,7 @@ function diasDaSemana(liga, semana) {
 async function calendarioDaSemana(semana) {
   const liga = await buscarLiga();
 
-  return comValidade(`calendario-${semana}`, 6 * 3600000, async () => {
+  return comValidade(`calendario-${semana}`, 30 * 60000, async () => {
     const dias = diasDaSemana(liga, semana);
     return { semana, dias: await Promise.all(dias.map(dia => jogosDoDia(dia.data))) };
   });
