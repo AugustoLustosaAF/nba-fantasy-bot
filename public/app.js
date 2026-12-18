@@ -66,7 +66,12 @@ function telaTime(t) {
   const comJogo = t.elenco.filter(j => j.titular && j.jogo).length;
   const alertas = t.elenco.filter(j => j.titular && j.jogo && ['OUT', 'SUSPENSION', 'INJURY_RESERVE'].includes(j.status));
 
+  const duvidas = t.elenco.filter(j => j.titular && j.jogo && ['DAY_TO_DAY', 'QUESTIONABLE', 'DOUBTFUL'].includes(j.status));
+  const irSaudavel = t.elenco.filter(j => j.vaga === 'IR' && ['ACTIVE', 'NORMAL'].includes(j.status));
+
   return `<p>${t.vitorias}V ${t.derrotas}D ${t.empates}E · ${comJogo} titulares com jogo hoje</p>
+    ${duvidas.length ? `<p class="alerta">Em dúvida com jogo hoje: ${duvidas.map(j => esc(j.nome)).join(', ')}</p>` : ''}
+    ${irSaudavel.length ? `<p class="alerta">Saudável no IR: ${irSaudavel.map(j => esc(j.nome)).join(', ')}</p>` : ''}
     ${alertas.length ? `<p class="alerta">Titular fora com jogo hoje: ${alertas.map(j => esc(j.nome)).join(', ')}</p>` : ''}
     ${t.confronto ? `<h2>Confronto da semana</h2>${placar(t.confronto)}` : ''}
     ${listaElenco(t.elenco)}`;
@@ -154,4 +159,4 @@ document.addEventListener('change', evento => {
 
 carregar();
 // As telas de análise não se redesenham sozinhas, para não atrapalhar quem está escolhendo.
-setInterval(() => { if (aba === 'time' || aba === 'liga') carregar(); }, 60000);
+setInterval(() => { if (['time', 'liga', 'alertas'].includes(aba)) carregar(); }, 60000);

@@ -71,30 +71,41 @@ const Analises = (() => {
   const textoStatus = j => j.status === 'ACTIVE' || j.status === 'NORMAL' ? '' : STATUS[j.status] || j.status;
   const resumo = j => `${j.jogos7} jogo(s) · média ${num(valor(j, 'fpts'))} · estimativa ${num(estimativa(j))}`;
 
-  function sugestoes(livres, meu) {
+  // Quem pegar e quem dispensar: compara a soma das melhores escalações dos próximos 7 dias,
+  // respeitando vagas, posições, lesões e minutos.
+  function sugestoes(livres, meu, dados) {
     if (!meu) return '';
+    if (livres.some(j => j.jogos7 === null)) return '<p><small>Calendário da NBA indisponível: sem sugestões agora.</small></p>';
 
-    // Quem está no IR não ocupa vaga do elenco, então não entra como dispensa.
-    const dispensar = meu.elenco.filter(j => j.vaga !== 'IR' && estimativa(j) !== null)
-      .sort((a, b) => porEstimativa(b, a)).slice(0, 3);
-    if (!dispensar.length) return '<p><small>Sem dados suficientes para sugerir trocas neste período.</small></p>';
+    const peso = j => Planejamento.esperado(j, valor(j, 'fpts'));
+    const semana = elenco => Planejamento.valorSemanal(elenco, dados.vagas, peso);
+    const base = semana(meu.elenco);
 
-    const piso = estimativa(dispensar[0]);
-    const pegar = livres.filter(j => !FORA.includes(j.status) && estimativa(j) > piso)
-      .sort(porEstimativa).slice(0, 5);
+    // Os que menos fazem falta ao elenco.
+    const dispensaveis = meu.elenco.filter(j => j.vaga !== 'IR')
+      .map(j => ({ j, valor: base - semana(meu.elenco.filter(x => x !== j)) }))
+      .sort((a, b) => a.valor - b.valor).slice(0, 6);
 
-    const item = (j, extra) => `<li><div>${botaoJogador(j)} <small>${esc(j.posicao)}</small>
-      <span class="status">${esc([textoStatus(j), j.waivers ? 'Waivers' : ''].filter(Boolean).join(' · '))}</span>
-      <small class="linha2">${resumo(j)}</small></div>${extra}</li>`;
+    const candidatos = livres.filter(j => !FORA.includes(j.status) && j.jogos7 && peso(j) > 0)
+      .sort(porEstimativa).slice(0, 20);
 
-    return `<div class="lados">
-      <section class="placar"><h2>Melhores para pegar</h2>
-        ${pegar.length ? `<ul class="elenco">${pegar.map(j => item(j, `<b class="sobe" title="Ganho sobre o seu pior">${sinal(estimativa(j) - piso)}</b>`)).join('')}</ul>`
-          : '<p>Nenhum livre supera o seu jogador de menor estimativa.</p>'}</section>
-      <section class="placar"><h2>Candidatos a dispensar</h2>
-        <ul class="elenco">${dispensar.map(j => item(j, '')).join('')}</ul></section>
-    </div>
-    <p><small>O número verde é o ganho estimado em 7 dias sobre ${esc(dispensar[0].nome)}. Não considera posições, limite de escalação por dia nem retorno de lesão: confira antes de dispensar alguém.</small></p>`;
+    const opcoes = candidatos.map(livre => {
+      const melhor = dispensaveis.map(({ j }) => ({
+        j, ganho: semana([...meu.elenco.filter(x => x !== j), livre]) - base
+      })).sort((a, b) => b.ganho - a.ganho)[0];
+      return { livre, ...melhor };
+    }).filter(x => x.ganho >= 0.5).sort((a, b) => b.ganho - a.ganho).slice(0, 5);
+
+    const item = ({ livre, j, ganho }) => `<li><div>${botaoJogador(livre)} <small>${esc(livre.posicao)}</small>
+      <span class="status">${esc([textoStatus(livre), livre.waivers ? 'Waivers' : ''].filter(Boolean).join(' · '))}</span>
+      <small class="linha2">${resumo(livre)}</small>
+      <small class="linha2">Dispensar: <strong>${esc(j.nome)}</strong> · ${esc(j.posicao)} · média ${num(valor(j, 'fpts'))}</small></div>
+      <b class="sobe" title="Ganho em FPTS nos próximos 7 dias">${sinal(ganho)}</b></li>`;
+
+    return `<section class="placar"><h2>Melhores trocas (pegar + dispensar)</h2>
+      ${opcoes.length ? `<ul class="elenco">${opcoes.map(item).join('')}</ul>`
+        : '<p>Nenhum livre melhora a sua escalação dos próximos 7 dias em pelo menos 0,5 FPTS.</p>'}</section>
+    <p><small>O número verde é o ganho esperado nos próximos 7 dias, somando a melhor escalação de cada dia com e sem a troca. Considera vagas, posições, jogos, lesões e minutos (os mesmos descontos da aba Escalação). Em waivers, vale só se você ganhar o jogador. Confira antes de dispensar.</small></p>`;
   }
 
   function telaLivres(livres, dados, meuId) {
@@ -122,7 +133,7 @@ const Analises = (() => {
       ${campo('posicao', 'Posição', ['todas', 'PG', 'SG', 'SF', 'PF', 'C'].map(p => [p, p === 'todas' ? 'Todas' : p]))}
       ${campo('jogam', 'Mostrar', [['todos', 'Todos'], ['hoje', 'Só quem joga hoje']])}
       ${campo('ordemLivres', 'Ordenar por', [['proj', 'Estimativa 7 dias'], ['coluna', 'Coluna da tabela']])}</div>
-      ${sugestoes(filtrados, meu)}
+      ${sugestoes(filtrados, meu, dados)}
       <h2>Disponíveis (${lista.length})</h2>
       <p><small>Entre os 200 sem time mais escalados na ESPN. Estimativa = média do período x jogos em 7 dias, contando hoje. Cores comparam com os jogadores já nos elencos.</small></p>
       ${lista.length ? tabela(lista, escala(dados.times.flatMap(t => t.elenco)), !porProjecao ? true : 'neutro', celula) : '<p>Nenhum jogador neste filtro.</p>'}`;

@@ -2,11 +2,29 @@
 // Usa api, esc, num, placar e STATUS de app.js.
 const Planejamento = (() => {
   const FORA = ['OUT', 'SUSPENSION', 'INJURY_RESERVE'];
-  const estado = { periodo: 'temporada', dia: 0, ate: null, semanaConf: null, semanaCal: null };
+  const DUVIDA = ['DAY_TO_DAY', 'QUESTIONABLE', 'DOUBTFUL'];
+  const SAUDAVEL = ['ACTIVE', 'NORMAL'];
+  const estado = { ajuste: 'sim', periodo: 'temporada', dia: 0, ate: null, semanaConf: null, semanaCal: null };
   const SETE = 7; // calendário e escalação mostram só 7 dias
 
   // Média do período escolhido; sem jogos no período, usa a da temporada.
   const media = j => j.periodos[estado.periodo]?.fpts ?? j.periodos.temporada?.fpts ?? null;
+  // Quanto da média esperamos de quem está em dúvida e de quem vem jogando menos minutos.
+  const FATOR_STATUS = { DOUBTFUL: 0.5, QUESTIONABLE: 0.75, DAY_TO_DAY: 0.85 };
+  const fatorStatus = j => FATOR_STATUS[j.status] ?? 1;
+  const fatorMinutos = j => {
+    const temporada = j.periodos.temporada?.min;
+    const recente = j.periodos.d7?.min;
+    return temporada && recente ? Math.min(1, Math.max(0.7, recente / temporada)) : 1;
+  };
+  const esperado = (j, base) => base === null || base === undefined ? null
+    : estado.ajuste === 'nao' ? base : base * fatorStatus(j) * fatorMinutos(j);
+  const peso = j => esperado(j, media(j));
+
+  // Vagas em que cada posição pode jogar, quando a ESPN não informa (jogadores livres).
+  const VAGAS_POR_POSICAO = { PG: [0, 5, 8, 11], SG: [1, 5, 7, 8, 11], SF: [2, 6, 7, 8, 11], PF: [3, 6, 9, 10, 11], C: [4, 9, 10, 11] };
+  const podeJogar = (j, vaga) => (j.elegiveis?.length ? j.elegiveis : VAGAS_POR_POSICAO[j.posicao] || [11]).includes(vaga);
+
   const comecou = jogo => Date.parse(jogo.inicio) <= Date.now();
   const nomeDia = data => new Date(`${data}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' });
   const opcoes = (lista, atual) => lista.map(([v, texto]) =>
@@ -19,7 +37,7 @@ const Planejamento = (() => {
     : `<span class="status">${esc(STATUS[j.status] || j.status)}</span>`;
 
   // Escolhe quem escalar em um dia, buscando a maior soma de médias que cabe nas vagas.
-  function melhorEscalacao(elenco, vagas, dia) {
+  function melhorEscalacao(elenco, vagas, dia, pesoDe = peso) {
     const lugares = vagas.flatMap(v => Array.from({ length: v.quantidade }, () => ({ ...v, jogador: null, travado: false })));
     const candidatos = [];
 
@@ -33,13 +51,13 @@ const Planejamento = (() => {
         if (lugar) Object.assign(lugar, { jogador: j, travado: true });
         continue;
       }
-      if (!FORA.includes(j.status) && media(j) > 0) candidatos.push(j);
+      if (!FORA.includes(j.status) && pesoDe(j) > 0) candidatos.push(j);
     }
 
     // Coloca o jogador em uma vaga, remanejando quem já está escalado se preciso.
     function encaixar(j, vistos) {
       for (const lugar of lugares) {
-        if (lugar.travado || vistos.has(lugar) || !j.elegiveis.includes(lugar.id)) continue;
+        if (lugar.travado || vistos.has(lugar) || !podeJogar(j, lugar.id)) continue;
         vistos.add(lugar);
         if (!lugar.jogador || encaixar(lugar.jogador, vistos)) {
           lugar.jogador = j;
@@ -50,14 +68,51 @@ const Planejamento = (() => {
     }
 
     // Do maior para o menor: cada um entra se existir um arranjo que o comporte.
-    const sobraram = candidatos.sort((a, b) => media(b) - media(a)).filter(j => !encaixar(j, new Set()));
+    const sobraram = candidatos.sort((a, b) => pesoDe(b) - pesoDe(a)).filter(j => !encaixar(j, new Set()));
     // Soma só os jogos que ainda não começaram.
-    const total = lugares.reduce((s, l) => s + (l.jogador && !l.travado ? media(l.jogador) : 0), 0);
+    const total = lugares.reduce((s, l) => s + (l.jogador && !l.travado ? pesoDe(l.jogador) : 0), 0);
 
     return { lugares, sobraram, total };
   }
 
-  function telaEscalacao(dados, meu) {
+  // Soma das melhores escalações dos próximos 7 dias.
+  function valorSemanal(elenco, vagas, pesoDe = peso) {
+    let total = 0;
+    for (let dia = 0; dia < SETE; dia++) total += melhorEscalacao(elenco, vagas, dia, pesoDe).total;
+    return total;
+  }
+
+  // Dias com vaga de titular parada e quem poderia ocupá-la entre os livres.
+  async function vagasParadas(dados, meu) {
+    const dias = dados.dias.slice(0, SETE);
+    const parados = dias.map((data, i) => ({
+      data, i, vazias: melhorEscalacao(meu.elenco, dados.vagas, i).lugares.filter(l => !l.jogador && !l.travado)
+    })).filter(x => x.vazias.length);
+
+    if (!parados.length) return '<h2>Vagas paradas na semana</h2><p>Nenhum dia com vaga de titular sem jogador.</p>';
+
+    let livres = [];
+    try {
+      livres = await api('/api/livres');
+    } catch { /* sem livres, só mostra os dias */ }
+
+    const itens = parados.map(({ data, i, vazias }) => {
+      const opcoes = livres
+        .filter(j => j.agenda?.[i] && !FORA.includes(j.status) && peso(j) > 0 &&
+          vazias.some(vaga => podeJogar(j, vaga.id)) && !(i === 0 && comecou(j.agenda[0])))
+        .sort((a, b) => peso(b) - peso(a)).slice(0, 3);
+
+      return `<li><div><strong>${i ? nomeDia(data) : 'Hoje'}</strong> · ${vazias.length} vaga(s): ${esc(vazias.map(v => v.nome).join(', '))}
+        <small class="linha2">${opcoes.length ? 'Livres que jogam: ' + opcoes.map(j =>
+          `${esc(j.nome)} (${esc(j.posicao)}, ${esc(j.agenda[i].adversario)}, ${num(peso(j))}${j.waivers ? ', waivers' : ''})`).join(' · ')
+          : 'Nenhum livre elegível joga neste dia.'}</small></div></li>`;
+    }).join('');
+
+    return `<h2>Vagas paradas na semana</h2><ul class="elenco">${itens}</ul>
+      <p><small>Dias em que sobra vaga de titular porque ninguém do seu elenco joga ou cabe nela. Pegar um livre custa uma vaga no elenco: confira a aba Livres.</small></p>`;
+  }
+
+  async function telaEscalacao(dados, meu) {
     const dia = estado.dia;
     const { lugares, sobraram, total } = melhorEscalacao(meu.elenco, dados.vagas, dia);
     const escalados = new Set(lugares.filter(l => l.jogador).map(l => l.jogador.id));
@@ -76,16 +131,54 @@ const Planejamento = (() => {
     const linhas = lugares.map(l => {
       const j = l.jogador;
       return `<li><span class="vaga">${esc(l.nome)}</span>${j ? `<div><strong>${esc(j.nome)}</strong> ${aviso(j)}
-        <small>${esc(jogo(j).adversario)}${l.travado ? ' · jogo já começou' : ''}</small></div><b>${num(media(j))}</b>`
+        <small>${esc(jogo(j).adversario)}${l.travado ? ' · jogo já começou' : ''}${peso(j) !== media(j) && !l.travado ? ` · média ${num(media(j))}` : ''}</small></div><b>${num(l.travado ? media(j) : peso(j))}</b>`
         : '<div><small>Vaga sem jogador disponível</small></div>'}</li>`;
     }).join('');
 
-    return `<div class="filtros">${campo('dia', 'Dia', dados.dias.slice(0, SETE).map((d, i) => [i, i ? nomeDia(d) : 'Hoje']))}${campoPeriodo()}</div>
+    return `<div class="filtros">${campo('dia', 'Dia', dados.dias.slice(0, SETE).map((d, i) => [i, i ? nomeDia(d) : 'Hoje']))}${campoPeriodo()}
+      ${campo('ajuste', 'Descontar lesões e minutos', [['sim', 'Sim'], ['nao', 'Não']])}</div>
       ${mudancas}
       <h2>Escalação sugerida · ${num(total)} FPTS esperados</h2>
       <ul class="elenco">${linhas}</ul>
-      ${sobraram.length ? `<h2>Jogam, mas não couberam</h2><p>${sobraram.map(j => `${esc(j.nome)} (${num(media(j))})`).join(', ')}</p>` : ''}
-      <p><small>Considera dia de jogo, vagas permitidas e média. Quem está fora ou suspenso não entra; confira quem está em dúvida antes do jogo.</small></p>`;
+      ${sobraram.length ? `<h2>Jogam, mas não couberam</h2><p>${sobraram.map(j => `${esc(j.nome)} (${num(peso(j))})`).join(', ')}</p>` : ''}
+      <p><small>Considera dia de jogo, vagas permitidas e média. Quem está fora ou suspenso não entra. Com o desconto ligado, em dúvida vale 85% (day-to-day), 75% (questionable) ou 50% (doubtful) da média, e quem joga menos minutos nos últimos 7 dias que na temporada perde até 30%. Confira o status final antes do jogo.</small></p>
+      ${await vagasParadas(dados, meu)}`;
+  }
+
+  function telaAlertas(dados, meu) {
+    const joga = j => j.agenda?.[0];
+    const iniciou = j => joga(j) && comecou(joga(j));
+    const hora = j => new Date(joga(j).inicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const titulares = meu.elenco.filter(j => j.titular);
+
+    const fora = titulares.filter(j => joga(j) && FORA.includes(j.status) && !iniciou(j));
+    const duvidas = titulares.filter(j => joga(j) && DUVIDA.includes(j.status) && !iniciou(j));
+    const irSaudavel = meu.elenco.filter(j => j.vaga === 'IR' && SAUDAVEL.includes(j.status));
+
+    const { lugares } = melhorEscalacao(meu.elenco, dados.vagas, 0);
+    const escalados = new Set(lugares.filter(l => l.jogador).map(l => l.jogador.id));
+    const entrar = meu.elenco.filter(j => !j.titular && escalados.has(j.id));
+    const sair = titulares.filter(j => !escalados.has(j.id) && !iniciou(j) && !fora.includes(j) && !(joga(j) && !FORA.includes(j.status)));
+    const motivo = j => FORA.includes(j.status) ? STATUS[j.status] || 'Fora' : !joga(j) ? 'sem jogo hoje' : 'melhor opção no banco';
+
+    const lista = (itens, texto) => itens.length
+      ? `<ul class="alertas">${itens.map(j => `<li>${botaoNome(j)} <small>${esc(texto(j))}</small></li>`).join('')}</ul>` : '';
+    const botaoNome = j => `<strong>${esc(j.nome)}</strong>`;
+    const bloco = (titulo, classe, itens, texto) => itens.length
+      ? `<section class="placar"><h2 class="${classe}">${titulo} (${itens.length})</h2>${lista(itens, texto)}</section>` : '';
+
+    const primeiros = meu.elenco.filter(j => joga(j) && !iniciou(j)).map(j => Date.parse(joga(j).inicio)).sort((a, b) => a - b);
+    const total = fora.length + duvidas.length + irSaudavel.length + entrar.length;
+
+    return `<p>${titulares.filter(joga).length} de ${titulares.length} titulares têm jogo hoje.
+      ${primeiros.length ? `Primeiro jogo do seu time às <strong>${new Date(primeiros[0]).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</strong>: faça as mudanças antes.` : 'Nenhum jogo do seu time ainda por começar hoje.'}</p>
+      ${total ? '' : '<p class="sobe">Nenhum alerta. Sua escalação de hoje está em ordem.</p>'}
+      ${bloco('Titular fora com jogo hoje', 'desce', fora, j => `${motivo(j).toLowerCase()}: tire da escalação`)}
+      ${bloco('Titular em dúvida com jogo hoje', 'alerta', duvidas, j => `${(STATUS[j.status] || 'dúvida').toLowerCase()}, jogo às ${hora(j)}: confira o status antes`)}
+      ${bloco('Saudável no IR', 'alerta', irSaudavel, () => 'libere a vaga do IR')}
+      ${bloco('Coloque de titular', 'sobe', entrar, j => `joga ${joga(j).adversario}`)}
+      ${bloco('Pode ir para o banco', 'alerta', sair, j => motivo(j))}
+      <p><small>Os status vêm da ESPN e mudam perto do jogo. Esta aba se atualiza a cada minuto. Quem já está em quadra não é listado, porque a ESPN trava a escalação.</small></p>`;
   }
 
   // Dias de hoje até domingo, no calendário usado pela ESPN.
@@ -223,13 +316,14 @@ const Planejamento = (() => {
   }
 
   return {
-    telas: ['escalacao', 'confronto', 'calendario'],
+    telas: ['alertas', 'escalacao', 'confronto', 'calendario'],
 
     async tela(aba, meuId) {
       const dados = await api('/api/elencos');
       const meu = dados.times.find(t => t.id === meuId);
       if (!meu) return '<p>Escolha o seu time.</p>';
       if (aba !== 'calendario' && !dados.dias.length) return '<p class="alerta">Não foi possível consultar o calendário da NBA. Tente de novo em instantes.</p>';
+      if (aba === 'alertas') return telaAlertas(dados, meu);
       if (aba === 'escalacao') return telaEscalacao(dados, meu);
       if (aba === 'confronto') return telaConfronto(dados, meu);
       return telaCalendario(dados, meu);
@@ -237,10 +331,12 @@ const Planejamento = (() => {
 
     mudanca(alvo) {
       const nome = alvo.dataset.plano;
-      if (nome) estado[nome] = nome === 'periodo' ? alvo.value : Number(alvo.value);
+      if (nome) estado[nome] = nome === 'periodo' || nome === 'ajuste' ? alvo.value : Number(alvo.value);
       if (nome === 'semanaConf') estado.ate = null;
     },
 
-    melhorEscalacao
+    melhorEscalacao,
+    valorSemanal,
+    esperado
   };
 })();

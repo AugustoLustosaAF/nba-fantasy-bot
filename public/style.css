@@ -61,3 +61,7 @@ fieldset label { display: block; padding: 5px 0; }
 .agenda td { text-align: center; }
 .agenda tbody th { position: sticky; left: 0; background: Canvas; text-align: left; }
 .agenda .joga { background: #16a34a33; }
+
+.alertas { margin: 4px 0 0; padding-left: 18px; }
+.alertas li { padding: 3px 0; }
+.placar h2 { margin-top: 0; }
